@@ -13,10 +13,31 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  # The only check required by the branch rules. This repository has no other
-  # check yet: add its jobs above and list them in ci-ok's needs, with the
-  # failure step of Raida-AE/template.
+  # The workflows, the reusable ones included, and their shell scripts
+  # (actionlint runs shellcheck on them).
+  actionlint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: actionlint
+        env:
+          ACTIONLINT_IMAGE: rhysd/actionlint:1.7.12@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667
+        run: docker run --rm --volume "$PWD:/repo:ro" --workdir /repo "$ACTIONLINT_IMAGE" -color
+
+  # The only check required by the branch rules: fails when a job above failed
+  # or was cancelled.
   ci-ok:
+    if: always()
+    needs: [actionlint]
     runs-on: ubuntu-latest
     steps:
-      - run: echo "No checks yet."
+      - name: A job failed or was cancelled
+        if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          echo "$RESULTS"
+          exit 1
